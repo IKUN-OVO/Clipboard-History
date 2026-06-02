@@ -1,19 +1,29 @@
 """主窗口 - 搜索栏 + 卡片列表 + 状态栏"""
 
 import os
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QSize, QTimer, QMimeData
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QScrollArea, QPushButton, QLabel, QStatusBar,
     QApplication,
 )
-from PySide6.QtGui import QPixmap, QIcon
+from PySide6.QtGui import QPixmap, QIcon, QImage
 from src.data_manager import DataManager
 from src.ui.card_widget import CardWidget
 from src.ui.styles import APPLICATION_STYLESHEET
-
-
 BATCH_SIZE = 50
+
+
+def _find_icon() -> str | None:
+    """查找图标文件，返回路径或 None"""
+    candidates = [
+        os.path.join(os.path.dirname(__file__), "..", "..", "resources", "icon.png"),
+        os.path.join(os.path.dirname(__file__), "..", "resources", "icon.png"),
+    ]
+    for p in candidates:
+        if os.path.exists(p):
+            return p
+    return None
 
 
 class MainWindow(QMainWindow):
@@ -30,99 +40,66 @@ class MainWindow(QMainWindow):
         self._is_shutting_down = False
 
         self.setWindowTitle("剪贴板历史")
-        self._set_window_icon()
-        self.setMinimumSize(500, 400)
-        self.resize(800, 550)
+        self.setMinimumSize(360, 280)
+        self.resize(460, 400)
         self.setStyleSheet(APPLICATION_STYLESHEET)
+
+        icon_path = _find_icon()
+        if icon_path:
+            self.setWindowIcon(QIcon(icon_path))
 
         self._setup_ui()
         self._load_entries()
 
-    def _set_window_icon(self):
-        icon_paths = [
-            os.path.join(os.path.dirname(__file__), "..", "..", "resources", "icon.png"),
-            os.path.join(os.path.dirname(__file__), "..", "resources", "icon.png"),
-        ]
-        for p in icon_paths:
-            if os.path.exists(p):
-                self.setWindowIcon(QIcon(p))
-                return
-
     def _setup_ui(self):
         central = QWidget()
         self.setCentralWidget(central)
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
         # ── 标题栏 ──
         header = QWidget()
         header.setObjectName("headerBar")
-        header.setFixedHeight(56)
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(16, 0, 16, 0)
-        header_layout.setSpacing(10)
+        header.setFixedHeight(44)
+        hl = QHBoxLayout(header)
+        hl.setContentsMargins(12, 0, 12, 0)
+        hl.setSpacing(8)
 
-        icon_lbl = QLabel()
-        icon_lbl.setObjectName("headerIcon")
-        icon_lbl.setFixedSize(32, 32)
-        icon_lbl.setAlignment(Qt.AlignCenter)
-        icon_lbl.setScaledContents(True)
-        # 加载图标文件
-        icon_paths = [
-            os.path.join(os.path.dirname(__file__), "..", "..", "resources", "icon.png"),
-            os.path.join(os.path.dirname(__file__), "..", "resources", "icon.png"),
-        ]
-        icon_found = False
-        for p in icon_paths:
-            if os.path.exists(p):
-                icon_lbl.setPixmap(QPixmap(p))
-                icon_found = True
-                break
-        if not icon_found:
-            icon_lbl.setText("C")
-            icon_lbl.setStyleSheet("background-color: #5b9bd5; color: #fff; "
-                                   "border-radius: 16px; font-weight: bold; font-size: 16px;")
+        icon_path = _find_icon()
+        if icon_path:
+            icon_lbl = QLabel()
+            icon_lbl.setFixedSize(24, 24)
+            icon_lbl.setScaledContents(True)
+            icon_lbl.setPixmap(QPixmap(icon_path))
+            hl.addWidget(icon_lbl)
 
-        title_lbl = QLabel("剪贴板历史")
-        title_lbl.setObjectName("headerTitle")
+        hl.addWidget(QLabel("剪贴板历史", objectName="headerTitle"))
+        hl.addStretch()
+        root.addWidget(header)
 
-        header_layout.addWidget(icon_lbl)
-        header_layout.addWidget(title_lbl)
-        header_layout.addStretch()
+        # ── 操作栏 ──
+        bar = QWidget(objectName="actionBar")
+        bl = QHBoxLayout(bar)
+        bl.setContentsMargins(8, 6, 8, 8)
+        bl.setSpacing(6)
 
-        layout.addWidget(header)
+        stop_btn = QPushButton("", objectName="stopBtn",
+                               fixedSize=QSize(16, 16),
+                               toolTip="停止程序", clicked=self._on_stop)
 
-        # ── 操作栏：隐藏 + 停止 + 搜索 ──
-        action_bar = QWidget()
-        action_bar.setObjectName("actionBar")
-        action_layout = QHBoxLayout(action_bar)
-        action_layout.setContentsMargins(12, 8, 12, 10)
-        action_layout.setSpacing(8)
-
-        hide_btn = QPushButton("隐藏")
-        hide_btn.setObjectName("hideBtn")
-        hide_btn.setFixedSize(52, 30)
-        hide_btn.clicked.connect(self.hide)
-
-        stop_btn = QPushButton("停止")
-        stop_btn.setObjectName("stopBtn")
-        stop_btn.setFixedSize(52, 30)
-        stop_btn.clicked.connect(self._on_stop)
-
-        self._search_input = QLineEdit()
-        self._search_input.setPlaceholderText("搜索剪贴板历史...")
+        self._search_input = QLineEdit(placeholderText="搜索...",
+                                       clearButtonEnabled=True)
         self._search_input.textChanged.connect(self._on_search_text_changed)
 
-        action_layout.addWidget(hide_btn)
-        action_layout.addWidget(stop_btn)
-        action_layout.addWidget(self._search_input)
-        layout.addWidget(action_bar)
+        bl.addWidget(stop_btn)
+        bl.addWidget(self._search_input)
+        root.addWidget(bar)
 
-        # 卡片滚动区
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # ── 卡片滚动区 ──
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
         self._card_container = QWidget()
         self._card_layout = QVBoxLayout(self._card_container)
@@ -130,45 +107,40 @@ class MainWindow(QMainWindow):
         self._card_layout.setSpacing(4)
         self._card_layout.setAlignment(Qt.AlignTop)
 
-        scroll.setWidget(self._card_container)
-        scroll.verticalScrollBar().valueChanged.connect(self._on_scroll)
-        layout.addWidget(scroll)
+        self._scroll.setWidget(self._card_container)
+        self._scroll.verticalScrollBar().valueChanged.connect(self._on_scroll)
+        root.addWidget(self._scroll)
 
-        # 加载更多按钮
-        self._load_more_btn = QPushButton("加载更多")
-        self._load_more_btn.setObjectName("loadMoreBtn")
-        self._load_more_btn.clicked.connect(self._load_entries)
-        self._load_more_btn.setVisible(False)
-        self._card_layout.addWidget(self._load_more_btn)
-
-        # 空状态提示
-        self._empty_label = QLabel("还没有剪贴板记录，试着复制一些内容吧~")
-        self._empty_label.setObjectName("emptyHint")
-        self._empty_label.setAlignment(Qt.AlignCenter)
-        self._empty_label.setVisible(False)
+        # 空状态 / 加载更多（放在 card_layout 底部）
+        self._empty_label = QLabel("还没有剪贴板记录，试着复制一些内容吧~",
+                                   objectName="emptyHint", alignment=Qt.AlignCenter,
+                                   visible=False)
         self._card_layout.addWidget(self._empty_label)
 
-        # 状态栏
-        self._status_bar = QStatusBar()
-        self._status_bar.setStyleSheet(self.styleSheet())
+        self._load_more_btn = QPushButton("加载更多", objectName="loadMoreBtn",
+                                          visible=False,
+                                          clicked=self._load_entries)
+        self._card_layout.addWidget(self._load_more_btn)
+
+        # ── 状态栏 ──
         self._count_label = QLabel("共 0 条记录")
-        self._status_bar.addWidget(self._count_label)
-        self._status_bar.addPermanentWidget(QLabel("Ctrl+Shift+V 呼出窗口"))
-        self.setStatusBar(self._status_bar)
+        sb = QStatusBar()
+        sb.addWidget(self._count_label)
+        sb.addPermanentWidget(QLabel("Ctrl+Shift+V 呼出窗口"))
+        self.setStatusBar(sb)
 
     def _clear_cards(self):
         for card in self._cards:
-            card.setParent(None)
+            self._card_layout.removeWidget(card)
+            card.hide()
             card.deleteLater()
         self._cards.clear()
         self._loaded_count = 0
 
     def _load_entries(self):
         entries = self._dm.get_entries(
-            offset=self._loaded_count,
-            limit=BATCH_SIZE,
-            search=self._search_text,
-        )
+            offset=self._loaded_count, limit=BATCH_SIZE, search=self._search_text)
+
         if not entries and self._loaded_count == 0:
             self._empty_label.setVisible(True)
             self._load_more_btn.setVisible(False)
@@ -182,18 +154,17 @@ class MainWindow(QMainWindow):
             card.copy_requested.connect(self._on_copy)
             card.pin_requested.connect(self._on_toggle_pin)
             card.delete_requested.connect(self._on_delete)
-            # 插入到"加载更多"按钮之前
+            # 插在 load_more_btn 之前
             self._card_layout.insertWidget(self._card_layout.count() - 1, card)
             self._cards.append(card)
 
         self._loaded_count += len(entries)
-        self._total_count = self._dm.get_total_count()
 
-        self._load_more_btn.setVisible(len(entries) == BATCH_SIZE)
-        if self._load_more_btn.isVisible():
+        has_more = len(entries) == BATCH_SIZE
+        self._load_more_btn.setVisible(has_more)
+        if has_more:
             self._load_more_btn.setText(
-                f"加载更多 (已显示 {self._loaded_count}/{self._total_count})"
-            )
+                f"加载更多 (已显示 {self._loaded_count}/{self._dm.get_total_count(self._search_text)})")
 
         self._update_status()
 
@@ -202,10 +173,9 @@ class MainWindow(QMainWindow):
         self._count_label.setText(f"共 {self._total_count} 条记录")
 
     def _on_scroll(self, value):
-        scrollbar = self.findChild(QScrollArea).verticalScrollBar()
-        if scrollbar and value >= scrollbar.maximum() * 0.85:
-            if self._load_more_btn.isVisible():
-                self._load_entries()
+        sb = self._scroll.verticalScrollBar()
+        if sb and value >= sb.maximum() * 0.85 and self._load_more_btn.isVisible():
+            self._load_entries()
 
     def _on_search_text_changed(self, text):
         self._search_text = text
@@ -217,8 +187,7 @@ class MainWindow(QMainWindow):
         self._load_entries()
 
     def add_new_entry(self, entry_data: dict):
-        """收到 ClipboardMonitor 新内容信���后，在顶部插入新卡片"""
-        self._total_count = self._dm.get_total_count()
+        """新内容插入到所有置顶卡片之后"""
         entry = {
             "id": entry_data.get("id", 0),
             "content_type": entry_data["type"],
@@ -232,8 +201,17 @@ class MainWindow(QMainWindow):
         card.copy_requested.connect(self._on_copy)
         card.pin_requested.connect(self._on_toggle_pin)
         card.delete_requested.connect(self._on_delete)
-        self._card_layout.insertWidget(0, card)
-        self._cards.insert(0, card)
+
+        # 找到第一个非置顶卡片的位置，插在它前面
+        insert_idx = 0
+        for c in self._cards:
+            if c.is_pinned:
+                insert_idx += 1
+            else:
+                break
+
+        self._card_layout.insertWidget(insert_idx + 1, card)
+        self._cards.insert(insert_idx, card)
         self._loaded_count += 1
         self._empty_label.setVisible(False)
         self._update_status()
@@ -242,52 +220,95 @@ class MainWindow(QMainWindow):
         entry = self._dm.get_entry_by_id(entry_id)
         if entry is None:
             return
-        clipboard = QApplication.clipboard()
 
+        if entry["content_type"] == "text":
+            self._mark_self_write()
+            QApplication.clipboard().setText(entry["content_text"])
+        else:
+            img_data = self._dm.get_full_image(entry_id)
+            if not img_data:
+                return
+            qimage = QImage()
+            qimage.loadFromData(img_data, "PNG")
+            if qimage.isNull():
+                return
+            self._mark_self_write()
+            mime = QMimeData()
+            mime.setImageData(qimage)
+            mime.setData("image/png", img_data)
+            QApplication.clipboard().setMimeData(mime)
+
+    @staticmethod
+    def _mark_self_write():
         from src.app import get_clipboard_monitor
         monitor = get_clipboard_monitor()
         if monitor:
             monitor.mark_self_write()
 
-        if entry["content_type"] == "text":
-            clipboard.setText(entry["content_text"])
-        else:
-            img_data = self._dm.get_full_image(entry_id)
-            if img_data:
-                pixmap = QPixmap()
-                pixmap.loadFromData(img_data, "PNG")
-                clipboard.setPixmap(pixmap)
-
     def _on_toggle_pin(self, entry_id: int):
-        self._dm.toggle_pin(entry_id)
-        self._refresh_all()
+        new_state = self._dm.toggle_pin(entry_id)
+        for i, card in enumerate(self._cards):
+            if card.entry_id == entry_id:
+                card.update_pin_state(new_state)
+                # 从当前位置移走
+                self._card_layout.removeWidget(card)
+                self._cards.pop(i)
+                if new_state:
+                    # 插入到所有置顶卡片之后（即置顶区末尾 = 索引0之后）
+                    self._card_layout.insertWidget(1, card)
+                    self._cards.insert(0, card)
+                else:
+                    # 移到所有置顶卡片之后
+                    insert_idx = sum(1 for c in self._cards if c.is_pinned)
+                    self._card_layout.insertWidget(insert_idx + 1, card)
+                    self._cards.insert(insert_idx, card)
+                card.show()
+                break
 
     def _on_delete(self, entry_id: int):
         self._dm.delete_entry(entry_id)
-        self._refresh_all()
+        for i, card in enumerate(self._cards):
+            if card.entry_id == entry_id:
+                self._card_layout.removeWidget(card)
+                card.hide()
+                card.deleteLater()
+                self._cards.pop(i)
+                self._loaded_count -= 1
+                break
+        self._update_status()
+        if not self._cards:
+            self._empty_label.setVisible(True)
+            self._load_more_btn.setVisible(False)
 
-    def _refresh_all(self):
-        self._clear_cards()
-        self._load_entries()
+    def toggle_visibility(self):
+        """双击托盘：始终显示窗口"""
+        if self.isVisible() and not self.isMinimized():
+            self.hide()
+        else:
+            self._show_and_focus()
+
+    def show_window(self):
+        """始终显示窗口（单击托盘 / 快捷键）"""
+        if not self.isVisible() or self.isMinimized():
+            self._show_and_focus()
+        else:
+            self.activateWindow()
+            self.raise_()
+
+    def _show_and_focus(self):
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.show()
+        self.activateWindow()
+        self.raise_()
 
     def closeEvent(self, event):
-        """关闭窗口：停止时真正退出，否则最小化到任务栏"""
         if self._is_shutting_down:
             event.accept()
         else:
             event.ignore()
-            self.showMinimized()
-
-    def toggle_visibility(self):
-        if self.isVisible():
             self.hide()
-        else:
-            self.show()
-            self.activateWindow()
-            self.raise_()
 
     def _on_stop(self):
         self._is_shutting_down = True
         from src.app import shutdown_app
         shutdown_app()
-

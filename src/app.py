@@ -17,6 +17,7 @@ PID_FILE = os.path.join(APP_DIR, "app.pid")
 
 # 全局引用
 _app: QApplication | None = None
+_config: AppConfig | None = None
 _data_manager: DataManager | None = None
 _monitor: ClipboardMonitor | None = None
 _tray: TrayManager | None = None
@@ -64,8 +65,14 @@ def _check_single_instance() -> bool:
         return True  # 写不了 PID 文件也不阻止启动
 
 
+def get_main_window():
+    return _main_window
+
+
 def shutdown_app():
-    global _hotkey, _monitor, _data_manager, _tray
+    global _hotkey, _monitor, _data_manager, _tray, _main_window
+    if _main_window:
+        _main_window._is_shutting_down = True
     if _tray:
         _tray.hide()
     if _hotkey:
@@ -97,6 +104,7 @@ def init_app() -> int:
         return 0
 
     config = AppConfig.load()
+    _config = config
 
     if config.auto_start:
         enable_auto_start()
@@ -106,7 +114,7 @@ def init_app() -> int:
     _data_manager = DataManager()
     _data_manager.cleanup_expired()
 
-    _monitor = ClipboardMonitor(_app)
+    _monitor = ClipboardMonitor(_app, max_image_mb=config.max_image_mb)
     _monitor.start()
 
     _main_window = MainWindow(_data_manager)
@@ -119,7 +127,7 @@ def init_app() -> int:
     hwnd = int(_main_window.winId())
     _hotkey.register(hwnd)
     _hotkey.install_filter(_app)
-    _hotkey.hotkey_activated.connect(_main_window.toggle_visibility)
+    _hotkey.hotkey_activated.connect(_main_window.show_window)
 
     _monitor.content_captured.connect(_on_content_captured)
 
@@ -128,12 +136,11 @@ def init_app() -> int:
 
 def _on_content_captured(data: dict):
     """剪贴板监控器捕获到新内容"""
-    global _data_manager, _main_window
+    global _data_manager, _main_window, _config
     if _data_manager is None:
         return
 
-    from src.config import AppConfig
-    config = AppConfig.load()
+    retention_days = _config.retention_days if _config else 3
 
     entry_id = _data_manager.add_entry(
         content_type=data["type"],
@@ -142,7 +149,7 @@ def _on_content_captured(data: dict):
         preview_text=data["preview_text"],
         thumbnail=data.get("thumbnail"),
         image_size=data.get("image_size"),
-        retention_days=config.retention_days,
+        retention_days=retention_days,
     )
 
     if entry_id is None:

@@ -3,21 +3,21 @@
 import ctypes
 import time
 import hashlib
-from PySide6.QtCore import QObject, QTimer, Signal, QMimeData
+from PySide6.QtCore import Qt, QObject, QTimer, Signal, QMimeData
 from PySide6.QtGui import QImage, QPixmap, QClipboard
 from PySide6.QtWidgets import QApplication
 
-MAX_IMAGE_MB = 10
 THUMBNAIL_MAX_WIDTH = 200
 
 
 class ClipboardMonitor(QObject):
     content_captured = Signal(dict)
 
-    def __init__(self, app: QApplication, parent=None):
+    def __init__(self, app: QApplication, max_image_mb: int = 10, parent=None):
         super().__init__(parent)
         self._app = app
         self._clipboard = app.clipboard()
+        self._max_image_bytes = max_image_mb * 1024 * 1024
         self._last_seq = self._get_sequence()
         self._last_text_hash = ""
         self._last_image_hash = ""
@@ -109,16 +109,16 @@ class ClipboardMonitor(QObject):
         w, h_img = qimage.width(), qimage.height()
         size_desc = f"{w}x{h_img}"
 
-        # 缩略图
+        # 缩略图（保持宽高比）
         thumb = qimage.scaled(
             THUMBNAIL_MAX_WIDTH, 120,
-            aspectMode=0,  # Qt.IgnoreAspectRatio 的 int 值
-            mode=1,  # Qt.SmoothTransformation
+            aspectMode=Qt.AspectRatioMode.KeepAspectRatio,
+            mode=Qt.TransformationMode.SmoothTransformation,
         )
         thumb_bytes = self._to_png_bytes(thumb)
 
         # 大图判断
-        if len(raw_png) > MAX_IMAGE_MB * 1024 * 1024:
+        if len(raw_png) > self._max_image_bytes:
             image_data = None
         else:
             image_data = raw_png

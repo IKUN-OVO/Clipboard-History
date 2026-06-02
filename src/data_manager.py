@@ -141,7 +141,7 @@ class DataManager:
             """
             # FTS5 MATCH 语法：用 * 做前缀匹配
             search_term = " OR ".join(
-                f'"{w}"*' for w in search.strip().split() if w
+                f'"{self._escape_fts5(w)}"*' for w in search.strip().split() if w
             )
             rows = self._conn.execute(
                 query, (search_term, now, limit, offset)
@@ -204,13 +204,25 @@ class DataManager:
         self._conn.commit()
         return cursor.rowcount
 
-    def get_total_count(self) -> int:
+    def get_total_count(self, search: str | None = None) -> int:
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        row = self._conn.execute(
-            """SELECT COUNT(*) as cnt FROM clipboard_entries
-               WHERE expires_at > ? OR is_pinned = 1""",
-            (now,),
-        ).fetchone()
+        if search and search.strip():
+            search_term = " OR ".join(
+                f'"{self._escape_fts5(w)}"*' for w in search.strip().split() if w
+            )
+            row = self._conn.execute(
+                """SELECT COUNT(*) as cnt FROM clipboard_entries ce
+                   JOIN entries_fts fts ON ce.id = fts.rowid
+                   WHERE entries_fts MATCH ?
+                     AND (ce.expires_at > ? OR ce.is_pinned = 1)""",
+                (search_term, now),
+            ).fetchone()
+        else:
+            row = self._conn.execute(
+                """SELECT COUNT(*) as cnt FROM clipboard_entries
+                   WHERE expires_at > ? OR is_pinned = 1""",
+                (now,),
+            ).fetchone()
         return row["cnt"]
 
     def get_all_entries_for_export(self) -> list[dict]:
@@ -223,6 +235,11 @@ class DataManager:
             (now,),
         ).fetchall()
         return [dict(r) for r in rows]
+
+    @staticmethod
+    def _escape_fts5(word: str) -> str:
+        """转义 FTS5 特殊字符，防止搜索语法错误"""
+        return word.replace('"', '""')
 
     def close(self):
         self._conn.close()

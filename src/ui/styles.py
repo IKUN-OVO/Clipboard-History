@@ -153,10 +153,10 @@ QPushButton#hideBtn:hover {
 }
 QPushButton#stopBtn {
     background-color: #e74c3c;
-    color: #ffffff;
     border: none;
-    border-radius: 5px;
-    font-size: 12px;
+    border-radius: 8px;
+    min-width: 16px;
+    min-height: 16px;
 }
 QPushButton#stopBtn:hover {
     background-color: #c0392b;
